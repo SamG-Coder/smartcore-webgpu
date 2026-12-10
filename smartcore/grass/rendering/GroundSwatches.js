@@ -170,13 +170,15 @@ export class GroundSwatches {
 
 		this._drawn?.dispose();
 		this._drawn = null;
+		this._flat?.destroy();
+		this._flat = null;
 
 	}
 
 	dispose() {
 
 		this._drawn?.dispose();
-		this._flat.destroy();
+		this._flat?.destroy();
 		this.image.destroy();
 
 	}

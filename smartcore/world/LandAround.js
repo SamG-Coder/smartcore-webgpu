@@ -512,6 +512,61 @@ export class LandAround {
 
 	}
 
+	/**
+	 * The next block waiting to be made, for whoever makes blocks elsewhere (a pool of workers:
+	 * LandAroundWorker.js) - taken out of the queue, to be handed back with `finish`; null if none
+	 * waits. (Not in the C#, whose threads share the land.)
+	 * @returns {?{ level: number, x: number, z: number, block: ?Block }}
+	 */
+	nextJob() {
+
+		const jobs = this._jobs, made = this._made;
+		let found = null;
+		while ( found === null && this._nextJob < jobs.length ) {
+
+			const entry = jobs[ this._nextJob ++ ];
+			const key = keyOf( entry.level, entry.x, entry.z );
+			if ( made.get( key ) !== entry ) {
+
+				continue;   // (taken out since: update() has asked again, or not)
+
+			}
+
+			if ( ! this._squares[ entry.level ].wants( entry.x, entry.z ) ) {
+
+				made.delete( key );   // the point has moved on before its turn came
+				continue;
+
+			}
+
+			found = entry;
+
+		}
+
+		if ( this._nextJob === jobs.length ) {
+
+			jobs.length = 0; this._nextJob = 0;
+
+		}
+
+		return found;
+
+	}
+
+	/** Hands back a block made elsewhere for a job `nextJob` gave: the next update() takes it into its square. */
+	finish( entry, block ) {
+
+		entry.block = block;
+
+	}
+
+	/** Works out a block (as work() does, for a job of `nextJob`). */
+	makeBlock( level, x, z ) {
+
+		return this._make( level, x, z );
+
+	}
+
 	/** Puts a block in the queue of those to make. */
 	_ask( level, x, z ) {
 
@@ -545,7 +600,7 @@ export class LandAround {
 		// One sample more all round than the block has, for the slope at its edges.
 		const Across = BlockSide + 2;
 		const tile = this._tile;
-		const spacing = this._squares[ level ].spacing;
+		const spacing = spacingOf( level );
 		tile.spacing = spacing;
 		tile.origin.x = f( f( x * BlockSide - 1 ) * spacing );
 		tile.origin.y = f( f( z * BlockSide - 1 ) * spacing );

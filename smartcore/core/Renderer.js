@@ -59,25 +59,28 @@ export class Renderer {
 	 * @param {number} [options.samples=4] - Samples per pixel for anti-aliasing (WebGPU has 1 or 4; the original draws with 8).
 	 * @param {?LandAroundClient} [options.land] - The land round the camera, on a map made from a seed; null on the flat one.
 	 * @param {boolean} [options.farTiles=true]
+	 * @param {number} [options.farPictures] - How many pictures of the far ground are kept.
 	 * @param {number} [options.fullDetail=0]
 	 * @return {Promise<Renderer>}
 	 */
 	static async create( device, extent, options = {} ) {
 
-		const { samples = 4, land = null, farTiles = true, fullDetail = 0 } = options;
+		const { samples = 4, land = null, farTiles = true, fullDetail = 0, farPictures } = options;
 		const renderer = new Renderer();
 		renderer.device = device;
 		renderer.samples = samples;
 		renderer._land = land;
 		renderer._scene = new SceneTargets( device, extent, samples );
 		renderer._sky = await CloudSky.create( device, extent );
+		performance.mark( 'smartcore:sky' );
 		renderer._landImages = land === null ? null : new LandImages( device, land );
 		const landHere = land === null ? null : new LandForLawn( land, renderer._landImages );
 
 		// The lawn grows on the land.
 		renderer._lawn = await LawnRenderer.create( device, samples, renderer._skyOverLawn(), {
-			land: landHere, fullDetail: fullDetail > 0, fullReach: fullDetail > 0 ? fullDetail : 300, farTiles,
+			land: landHere, fullDetail: fullDetail > 0, fullReach: fullDetail > 0 ? fullDetail : 300, farTiles, farPictures,
 		} );
+		performance.mark( 'smartcore:lawn' );
 		renderer._presentPass = await PresentPass.create( device, PictureFormat );
 		renderer._presentPass.setSource( renderer._scene.color, samples );
 		renderer._makePicture( extent );

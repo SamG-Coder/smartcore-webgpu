@@ -56,12 +56,13 @@ export class LawnRenderer {
 	 * @param {?Object} [options.land] - The land the lawn grows on (lawn/LawnLand.js), or null for level lawn.
 	 * @param {boolean} [options.fullDetail=false]
 	 * @param {number} [options.fullReach]
+	 * @param {number} [options.farPictures] - How many pictures of the far ground are kept (FarTiles.DefaultPictures; at most FarTiles.MostPictures).
 	 * @param {boolean} [options.farTiles=true] - False to shade the far ground as it was before the far tiles: from what covers it, without drawing it.
 	 * @return {Promise<LawnRenderer>}
 	 */
 	static async create( device, samples, sky, options = {} ) {
 
-		const { shadeMap = null, land = null, fullDetail = false, fullReach = GrassFieldModule.FullDetailReach, farTiles = true } = options;
+		const { shadeMap = null, land = null, fullDetail = false, fullReach = GrassFieldModule.FullDetailReach, farTiles = true, farPictures = FarTilesModule.DefaultPictures } = options;
 
 		if ( land !== null && land.levels > MostLandLevels ) throw new Error( `The lawn can be handed at most ${ MostLandLevels } squares of land.` );
 
@@ -116,7 +117,7 @@ export class LawnRenderer {
 		lawn._lawnMapPass = new LawnMapPass( device, frameLayout, lawn._noise, { code: codes[ 'lawn_map.comp' ], module: modules[ 'lawn_map.comp' ] } );
 		lawn._field = new GrassField( device, fullDetail, fullReach );
 		lawn._swatches = await GroundSwatches.create( device, samples );
-		lawn._far = await FarTiles.create( device, FarTilesModule.samplesFor( samples ) );
+		lawn._far = await FarTiles.create( device, FarTilesModule.samplesFor( samples ), farPictures );
 		lawn._farAllowed = ! fullDetail;
 		lawn._farOn = farTiles && lawn._farAllowed;
 
@@ -145,7 +146,8 @@ export class LawnRenderer {
 		lawn._lawn = lawnGroup( lawn._field );
 
 		// The swatches are drawn with the lawn's own passes, from a tile list and per-frame data of their own.
-		lawn._bakeField = new GrassField( device, true, 30 );
+		// (A swatch's square of ground is a few metres: its list needs no more room than this. It is let go of once the swatches are made.)
+		lawn._bakeField = new GrassField( device, true, 30, false, 1 << 17 );
 		lawn._bakeLawn = lawnGroup( lawn._bakeField );
 		lawn._bakeUniforms = lawn._newBlock( 'swatch frame' );
 		lawn._framesSinceMade = - 1;
@@ -471,6 +473,10 @@ export class LawnRenderer {
 			if ( this._framesSinceMade >= 0 && ++ this._framesSinceMade > 3 ) {
 
 				swatches.done();
+				this._bakeField.dispose();
+				this._bakeUniforms.block.dispose();
+				this._bakeField = null;
+				this._bakeLawn = null;
 				this._framesSinceMade = - 1;
 
 			}
@@ -534,8 +540,13 @@ export class LawnRenderer {
 		for ( const { block } of this._farUniforms ) block.dispose();
 		this._farField.dispose();
 		this._far.dispose();
-		this._bakeUniforms.block.dispose();
-		this._bakeField.dispose();
+		if ( this._bakeField !== null ) {
+
+			this._bakeUniforms.block.dispose();
+			this._bakeField.dispose();
+
+		}
+
 		this._swatches.dispose();
 		this._shadowPass.dispose();
 		this._field.dispose();

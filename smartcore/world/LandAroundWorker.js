@@ -15,6 +15,8 @@
 //       fillNow   true: all the land is made before anything is posted, as the C# does (some seconds
 //                 of silence); false (the default): the squares are posted as they are ready, widest first
 //       slice     how long (ms) blocks are made for before the worker listens again (8)
+//       workers   how many more workers make the blocks (0: this one makes them itself, in slices). Each has the map
+//                 for itself; this one then only keeps the land. (Not under Node.)
 //   { type: 'move', around: { x, y }, move }     the camera is here now (send it as often as it moves); move: a
 //       number of the sender's own, sent back in 'arrived' and 'idle' (the last one heard)
 //   { type: 'dispose' }
@@ -41,6 +43,8 @@ let around = { x: 0, y: 0 };
 let slice = 8;
 let asked = false;
 let ticker = null;
+let helpers = [];   // the pool: workers that make blocks for this one, each { worker, job } - job the block it is making, or null
+let helper = false; // true if this worker is one of a pool: it makes the blocks it is asked for, and nothing else
 let heard = 0;   // the number of the last move heard: sent back, so that the other side knows what an answer answers
 
 function ask() {
@@ -73,8 +77,73 @@ function arrived() {
 
 	const { places, heights, covers } = writeArrivals( arrivals );
 	const windows = land.windows();
-	post( { type: 'arrived', places, heights, covers, windows, highest: land.highest, waiting: land.waiting, whole: land.whole, move: heard },
+	post( { type: 'arrived', places, heights, covers, windows, highest: land.highest, waiting: land.waiting + making(), whole: land.whole, move: heard },
 		[ places.buffer, heights.buffer, covers.buffer, windows.buffer ] );
+
+}
+
+/** How many blocks the pool is making now. */
+function making() {
+
+	let count = 0;
+	for ( const one of helpers ) {
+
+		count += one.job !== null ? 1 : 0;
+
+	}
+
+	return count;
+
+}
+
+/** Hands the blocks that wait to the workers of the pool that have nothing to do. */
+function dispatch() {
+
+	for ( const one of helpers ) {
+
+		if ( one.job !== null ) {
+
+			continue;
+
+		}
+
+		const job = land.nextJob();
+		if ( job === null ) {
+
+			break;
+
+		}
+
+		one.job = job;
+		one.worker.postMessage( { type: 'make', level: job.level, x: job.x, z: job.z } );
+
+	}
+
+}
+
+/** Starts the pool: so many workers like this one, each with the map, that make blocks as they are asked. */
+function startPool( count, init ) {
+
+	for ( let n = 0; n < count; n ++ ) {
+
+		const one = { worker: new Worker( import.meta.url, { type: 'module' } ), job: null };
+		one.worker.onmessage = event => {
+
+			if ( land === null || one.job === null ) {
+
+				return;
+
+			}
+
+			land.finish( one.job, event.data );
+			one.job = null;
+			ask();
+
+		};
+		one.worker.postMessage( { type: 'init', helper: true, map: init.map, seed: init.seed, settings: init.settings, levels: init.levels } );
+		helpers.push( one );
+
+	}
 
 }
 
@@ -89,6 +158,26 @@ function step() {
 
 	land.update( around );
 	arrived();
+	if ( helpers.length > 0 ) {
+
+		// The pool makes the blocks; this worker only keeps the land, and is turned to again when one comes back.
+		dispatch();
+		if ( land.behind && making() === 0 ) {
+
+			ask();   // (a square too large to take in at once: more of it at the next turn)
+
+		}
+
+		if ( ! land.behind ) {
+
+			post( { type: 'idle', move: heard } );
+
+		}
+
+		return;
+
+	}
+
 	land.work( slice );
 	if ( land.behind ) {
 
@@ -104,7 +193,19 @@ function step() {
 
 function hear( message ) {
 
-	if ( message.type === 'init' ) {
+	if ( message.type === 'init' && message.helper === true ) {
+
+		// One of a pool: the map, and a land only to make blocks with.
+		helper = true;
+		const map = message.map === 'flat' ? new FlatMap() : new BiomeMap( message.seed ?? 1, message.settings ?? null );
+		land = new LandAround( map, { x: 0, y: 0 }, 1, false );
+
+	} else if ( message.type === 'make' ) {
+
+		const block = land.makeBlock( message.level, message.x, message.z );
+		post( block, [ block.ground.buffer, block.depth.buffer, block.cover.buffer ] );
+
+	} else if ( message.type === 'init' ) {
 
 		const map = message.map === 'flat' ? new FlatMap() : new BiomeMap( message.seed ?? 1, message.settings ?? null );
 		around = message.around ?? ( map instanceof BiomeMap ? map.findLand( message.near ?? { x: 0, y: 0 } ) : ( message.near ?? { x: 0, y: 0 } ) );
@@ -120,6 +221,15 @@ function hear( message ) {
 		}
 
 		land = new LandAround( map, around, levels, message.fillNow === true );
+
+		// A pool of workers to make the blocks, where there can be one (not under Node) and it is asked for.
+		const pool = Math.min( message.workers ?? 0, 16 );
+		if ( pool > 0 && typeof Worker === 'function' && message.fillNow !== true ) {
+
+			startPool( pool, message );
+
+		}
+
 		arrived();   // (everything, if it was all made at once)
 		ask();
 
@@ -137,6 +247,14 @@ function hear( message ) {
 			land = null;
 
 		}
+
+		for ( const one of helpers ) {
+
+			one.worker.terminate();
+
+		}
+
+		helpers = [];
 
 		if ( ticker !== null ) {
 

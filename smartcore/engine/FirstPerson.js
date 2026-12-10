@@ -386,7 +386,7 @@ export class CameraInputReader {
 
 		element.addEventListener( 'mousedown', event => {
 
-			if ( event.button === 0 && this.captureOnClick && ! this.captured ) element.requestPointerLock();
+			if ( event.button === 0 && this.captureOnClick && ! this.captured ) Promise.resolve( element.requestPointerLock() ).catch( () => {} );   // (where the page may not have the pointer, the right button still looks)
 			if ( event.button === 2 ) this._held = true;
 
 		} );

@@ -272,14 +272,15 @@ export class GrassField {
 	 * @param {GPUDevice} device
 	 * @param {boolean} [fullDetail=false] - True if everything is drawn at full detail out to fullReach.
 	 * @param {number} [fullReach] - How far full detail reaches (m).
+	 * @param {number} [capacity] - The most tiles the list holds, if not the usual for its kind.
 	 * @param {boolean} [forFarTiles=false] - True for the lists the far tiles' pictures are drawn from (collectFarTile, placeFarTile), one after another in one buffer.
 	 */
-	constructor( device, fullDetail = false, fullReach = FullDetailReach, forFarTiles = false ) {
+	constructor( device, fullDetail = false, fullReach = FullDetailReach, forFarTiles = false, capacity = 0 ) {
 
 		this.device = device;
 		this.fullDetail = fullDetail;
 		this._fullReach = fullReach;
-		this.capacity = forFarTiles ? FarCapacity : fullDetail ? FullDetailCapacity : Capacity;
+		this.capacity = capacity > 0 ? capacity : forFarTiles ? FarCapacity : fullDetail ? FullDetailCapacity : Capacity;
 
 		/** The tile list (a storage buffer for the vertex shaders). */
 		this.tileList = device.createBuffer( { label: 'tile list', size: this.capacity * TileBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST } );

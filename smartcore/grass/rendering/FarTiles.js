@@ -63,6 +63,13 @@ const MostPixelsAcross = PictureWidth / 1.25;
  */
 export const MostPictures = 4096;
 
+/**
+ * How many the atlas holds here unless told otherwise: half of that. What is kept is what was last
+ * in view, the tiles all round the camera at a standstill being some 800; with fewer kept, turning
+ * right round or going back draws more of them again. (Compressed, 2048 take 67 MB and their depths 134 MB.)
+ */
+export const DefaultPictures = 2048;
+
 /** Pictures side by side in the atlas: rows of them below (each picture 256 x 128 texels). */
 const MostColumns = 32;
 
@@ -306,9 +313,9 @@ export class FarTiles {
 	 * @param {number} samples - Samples per pixel a picture is drawn with (samplesFor).
 	 * @return {Promise<FarTiles>}
 	 */
-	static async create( device, samples ) {
+	static async create( device, samples, pictures = DefaultPictures ) {
 
-		const far = new FarTiles( device, samples );
+		const far = new FarTiles( device, samples, pictures );
 		const resolveCode = await loadShader( new URL( '../shaders/far_resolve.comp.wgsl', import.meta.url ) );
 		const compressCode = await loadShader( new URL( '../shaders/far_compress.comp.wgsl', import.meta.url ) );
 
@@ -348,7 +355,7 @@ export class FarTiles {
 
 	}
 
-	constructor( device, samples ) {
+	constructor( device, samples, pictures = DefaultPictures ) {
 
 		this.device = device;
 
@@ -357,7 +364,8 @@ export class FarTiles {
 
 		const largest = Math.min( device.limits.maxTextureDimension2D, 16384 );
 		this._columns = Math.min( MostColumns, Math.floor( largest / PictureWidth ) );
-		const rows = Math.min( Math.floor( ( this.compressed ? MostPictures : MostPictures / 2 ) / this._columns ), Math.floor( largest / PictureHeight ) );
+		const most = Math.min( Math.max( pictures, 256 ), MostPictures );
+		const rows = Math.min( Math.floor( ( this.compressed ? most : most / 2 ) / this._columns ), Math.floor( largest / PictureHeight ) );
 
 		/** How many pictures the atlas holds. */
 		this.capacity = this._columns * rows;
@@ -413,6 +421,12 @@ export class FarTiles {
 		this._gpuI32 = new Int32Array( this._gpuPicture );
 
 		for ( let slot = this.capacity - 1; slot >= 0; slot -- ) this._freeSlots.push( slot );
+
+		// To begin with every place is empty (a picture's size of -1 says so): all told at once.
+		const empty = new Int32Array( this.capacity * PictureBytes / 4 );
+		for ( let slot = 0; slot < this.capacity; slot ++ ) empty[ slot * PictureBytes / 4 + 20 ] = - 1;
+		device.queue.writeBuffer( this.list, TableInts * 4, empty );
+		this._written.fill( 0 );
 
 		// The resolve's and the compressor's constants, a block for each picture drawn in a frame.
 		this._push = new PushConstants( device, 2 * MostPerFrame + 2 );
