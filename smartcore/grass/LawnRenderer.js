@@ -425,6 +425,7 @@ export class LawnRenderer {
 	/** Records one far tile's picture from its tiles of lawn (worked out already): its shadows, its ground and blades; and puts it into the atlas. False if the frame's list is full. */
 	_drawFarTile( encoder, live, job, listing, drawn, detailScale, toSun, time, spent ) {
 
+		const farFades = this.farEverything ? Fades.None : Fades.GrassToTheEnd;
 		const lists = this._farField.placeFarTile( listing );
 		if ( lists === null ) return false;
 
@@ -446,7 +447,7 @@ export class LawnRenderer {
 
 			// Shadows from the picture's own map all through, as the lawn near has them.
 			.set( 'shadow', [ 1 / ShadowMapSize, 1e9, 2e9, 0 ] )
-			.set( 'detail', [ 1e9, 2e9, GrassLayer.Thatch.fadeStart, GrassLayer.Thatch.fadeEnd ] )
+			.set( 'detail', this.farEverything ? [ 1e9, 2e9, 1e9, 2e9 ] : [ 1e9, 2e9, GrassLayer.Thatch.fadeStart, GrassLayer.Thatch.fadeEnd ] )
 			.set( 'capture', [ 1, job.frustum[ 2 ], job.frustum[ 3 ], detailScale ] )
 			.set( 'farTiles', [ job.far, 0, 0, 0 ] )
 
@@ -460,12 +461,12 @@ export class LawnRenderer {
 
 		if ( lists.shadows ) {
 
-			this._farShadowPass.record( encoder, frame, this._farLawn, this._farShadowPass.plan( this._push, lists.shadowCasters, Fades.GrassToTheEnd, shadow.texelSize, this._lists ), this._lists );
+			this._farShadowPass.record( encoder, frame, this._farLawn, this._farShadowPass.plan( this._push, lists.shadowCasters, farFades, shadow.texelSize, this._lists ), this._lists );
 
 		}
 
 		// (Its depth is kept: the picture is kept in three dimensions.)
-		const draws = this._farScenePass.plan( this._push, lists.view, Fades.GrassToTheEnd, this._lists );
+		const draws = this._farScenePass.plan( this._push, lists.view, farFades, this._lists );
 		this._farScenePass.record( encoder, frame, this._farLawn, this._farShadowPass.sampleGroup, this._sky, this._far.target, draws, true, this._lists );
 		this._far.store( encoder, slot, job );
 

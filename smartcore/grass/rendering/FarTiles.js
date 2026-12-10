@@ -136,7 +136,19 @@ export const ShadowMapSize = 2048;
  */
 export function detailScale( pixel ) {
 
-	return Math.min( Math.max( pixel / ReferencePixel, 0.05 ), 4 );
+	return detailOverride ?? Math.min( Math.max( pixel / ReferencePixel, 0.05 ), 4 );
+
+}
+
+let detailOverride = null;
+
+/**
+ * Sets the share instead (the original's SMARTCORE_FAR_DETAIL): a small one, say 0.08, draws the
+ * far tiles in nearly full detail - a reference to measure them against. Slow to fill. Null: as usual.
+ */
+export function setDetailOverride( share ) {
+
+	detailOverride = share;
 
 }
 

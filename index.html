@@ -54,7 +54,7 @@
 			//
 			// Options, as the original's command line has them: ?seed=7&weather=broken&lawn=patchy&time=15
 			// &timescale=10&paused&fly&eye-height=30&east=0&south=0&yaw=90&pitch=-12&fov=70&exposure=0.3
-			// &wind=3&turn=5&no-far-tiles&far-pictures=2048&workers=8&direct-blades&baked-far-light&no-lawn&map=flat&samples=4&width=1600&height=900
+			// &wind=3&turn=5&no-far-tiles&far-pictures=2048&workers=8&direct-blades&baked-far-light&no-taa&no-lawn&map=flat&samples=4&width=1600&height=900
 
 			import * as THREE from 'three/webgpu';
 			import { texture, uv } from 'three/tsl';
@@ -69,6 +69,7 @@
 			import { Wind } from 'smartcore/grass/lawn/Wind.js';
 			import { LandAroundClient } from 'smartcore/world/LandAroundClient.js';
 			import { Renderer } from 'smartcore/core/Renderer.js';
+			import { setDetailOverride } from 'smartcore/grass/rendering/FarTiles.js';
 
 			const DegreesToRadians = Math.PI / 180, RadiansToDegrees = 180 / Math.PI;
 
@@ -134,6 +135,9 @@
 				};
 
 				// The device is made with what the passes ask of it, and three.js is handed it.
+				// (For measuring: the far tiles drawn in nearly full detail, say far-detail=0.08.)
+				if ( number( 'far-detail' ) !== null ) setDetailOverride( number( 'far-detail' ) );
+
 				const device = await Renderer.requestDevice();
 				performance.mark( 'smartcore:device' );
 				const errors = [];
@@ -185,7 +189,7 @@
 
 				let created = false;
 				const making = Renderer.create( device, size(), {
-					samples: options.samples, land, farTiles: ! params.has( 'no-far-tiles' ), farPictures: number( 'far-pictures' ) ?? undefined, listBlades: ! params.has( 'direct-blades' ), bladeSlots: number( 'blade-slots' ) ?? undefined, relightFarTiles: ! params.has( 'baked-far-light' ),
+					samples: options.samples, land, farTiles: ! params.has( 'no-far-tiles' ), farPictures: number( 'far-pictures' ) ?? undefined, listBlades: ! params.has( 'direct-blades' ), bladeSlots: number( 'blade-slots' ) ?? undefined, relightFarTiles: ! params.has( 'baked-far-light' ), fullDetail: number( 'full-detail' ) ?? 0, temporal: ! params.has( 'no-taa' ),
 				} ).then( made => {
 
 					created = true;
@@ -279,7 +283,7 @@
 
 					shown?.dispose();
 					shown = new THREE.ExternalTexture( core.picture );
-					shown.colorSpace = THREE.SRGBColorSpace;
+					shown.colorSpace = core.pictureIsLinear ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
 					shown.generateMipmaps = false;
 					shown.minFilter = shown.magFilter = THREE.LinearFilter;
 					material.colorNode = texture( shown, uv() );

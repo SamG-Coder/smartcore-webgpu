@@ -29,7 +29,7 @@ Measured against stills of the original, the pictures agree to within about 0.3 
 
 As the original's command line has them, in the address:
 `?seed=7&weather=broken&time=16&pitch=-12&yaw=90&fov=70&eye-height=30&east=0&south=0&paused&fly`
-`&timescale=10&wind=3&exposure=0.3&turn=5&no-far-tiles&far-pictures=2048&workers=8&direct-blades&blade-slots=16777216&baked-far-light&no-lawn&map=flat&samples=4&width=1600&height=900`
+`&timescale=10&wind=3&exposure=0.3&turn=5&no-far-tiles&far-pictures=2048&workers=8&direct-blades&blade-slots=16777216&baked-far-light&no-taa&no-lawn&map=flat&samples=4&width=1600&height=900`
 
 ## What is in it
 
@@ -54,6 +54,7 @@ Any static server from this folder, for example `python -m http.server`, then op
 - The land is made by a pool of workers (up to eight) while the sky and the lawn are set up; 2,048 pictures of the far ground are kept, not 4,096 (`far-pictures`).
 - Blades are listed before they are drawn: compute passes go through a draw's slots once and list those that hold a blade, in order, so nothing is drawn for an empty slot. The picture is the same to the bit (`direct-blades` draws as the original does).
 - The far ground's pictures hold what the ground gives back of the sun's light and of the sky's, apart, and the light there is is put on as they are shown: clouds passing and the light changing leave no picture out of date, where the original keeps the light of the moment each was drawn (`baked-far-light`).
+- The picture is gathered over the frames, the camera moved a fraction of a pixel each: far ground does not sparkle and a ridge against the sky is smooth (`no-taa` shows each frame as it is).
 - Left out: path-traced clouds, upscalers, the interface, and what stands on level ground only (street, buildings, tools).
 
 ## Licence
