@@ -2,6 +2,7 @@
  * The kinds of plant and how finely each is laid out, and drawing them (Rendering/GrassLayer.cs).
  */
 
+import { DrawBytes, NotListed } from './BladeLists.js';
 import * as GrassField from './GrassField.js';
 
 /** How each kind of plant fades out with distance in a draw. */
@@ -168,22 +169,25 @@ GrassLayer.Stones = new GrassLayer( 7, 4, 6, 13, 10, 20, TileGroup.Stones );
 GrassLayer.All = [ GrassLayer.Thatch, GrassLayer.Tufts, GrassLayer.Weeds, GrassLayer.Leaves, GrassLayer.Mulch, GrassLayer.Creepers, GrassLayer.Gravel, GrassLayer.Stones ];
 
 /** Push constants of the blade vertex shaders: which blades one draw call makes. Mirrors LayerConstants in shaders/include/layer.wgsl. */
-const constants = new ArrayBuffer( 48 );
+const constants = new ArrayBuffer( 68 );
 const constantsU32 = new Uint32Array( constants );
 const constantsF32 = new Float32Array( constants );
 
 /**
- * Draws every kind of plant on the given runs of tiles (one run per group and level of detail)
- * with the currently bound pipeline, whose vertex shader reads the layer's constants.
+ * Lists the draws that draw every kind of plant on the given runs of tiles (one run per group and
+ * level of detail): each with its layer's constants kept among the frame's push constants, and -
+ * where the blades that are there are listed before they are drawn (BladeLists), and there is room - its places there.
  *
- * @param {GPURenderPassEncoder} pass
- * @param {GPUBindGroup} frameGroup - Group 0: the frame's uniforms, and the push constants at a dynamic offset.
  * @param {PushConstants} push
  * @param {Array<{first: number, count: number, span: number}>} runs
  * @param {number} minWidth - Blades are drawn at least this many metres wide.
  * @param {number} [fades]
+ * @param {?BladeLists} [lists] - Null to draw every draw as the original does.
+ * @return {Array<{layer: number, vertices: number, instances: number, listed: ?Object}>}
  */
-export function drawAll( pass, frameGroup, push, runs, minWidth, fades = Fades.AsMade ) {
+export function planAll( push, runs, minWidth, fades = Fades.AsMade, lists = null ) {
+
+	const draws = [];
 
 	for ( const made of GrassLayer.All ) {
 
@@ -209,10 +213,63 @@ export function drawAll( pass, frameGroup, push, runs, minWidth, fades = Fades.A
 			constantsF32[ 9 ] = layer.fadeEnd;
 			constantsU32[ 10 ] = layer.strideAt( level, run.span );
 			constantsU32[ 11 ] = run.span;
-			pass.setBindGroup( 0, frameGroup, [ push.push( constantsU32 ) ] );
 
 			// A blade is a triangle strip: two vertices per cut plus one at the tip.
-			pass.draw( 2 * segments + 1, layer.instances( level, run.count, run.span ), 0, 0 );
+			const vertices = 2 * segments + 1, instances = layer.instances( level, run.count, run.span );
+
+			// (Not in the original: where the draw's blades are listed, if they are.)
+			const listed = lists === null ? null : lists.add( vertices, instances );
+			constantsU32[ 12 ] = listed === null ? NotListed : listed.markFirst;
+			constantsU32[ 13 ] = instances;
+			constantsU32[ 14 ] = listed === null ? 0 : listed.row;
+			constantsU32[ 15 ] = listed === null ? NotListed : listed.listFirst;
+			constantsU32[ 16 ] = listed === null ? 0 : listed.draw;
+			draws.push( { layer: push.push( constantsU32 ), vertices, instances, listed } );
+
+		}
+
+	}
+
+	return draws;
+
+}
+
+/**
+ * Draws the draws `planAll` listed, in the pass that is open: those whose blades were listed with
+ * one pipeline, an instance to each blade there is; the others with the other, an instance to
+ * each slot, as the original draws them.
+ *
+ * @param {GPURenderPassEncoder} pass
+ * @param {GPUBindGroup} frameGroup - Group 0: the frame's uniforms, and the push constants at a dynamic offset.
+ * @param {Array<Object>} draws
+ * @param {GPURenderPipeline} direct - Draws every slot (the original's vertex shader).
+ * @param {?GPURenderPipeline} grown - Draws the blades listed.
+ * @param {?BladeLists} lists
+ */
+export function drawAll( pass, frameGroup, draws, direct, grown = null, lists = null ) {
+
+	let bound = null;
+
+	for ( const draw of draws ) {
+
+		const pipeline = draw.listed === null ? direct : grown;
+
+		if ( pipeline !== bound ) {
+
+			pass.setPipeline( pipeline );
+			bound = pipeline;
+
+		}
+
+		pass.setBindGroup( 0, frameGroup, [ draw.layer ] );
+
+		if ( draw.listed === null ) {
+
+			pass.draw( draw.vertices, draw.instances, 0, 0 );
+
+		} else {
+
+			pass.drawIndirect( lists.draws, draw.listed.draw * DrawBytes );
 
 		}
 

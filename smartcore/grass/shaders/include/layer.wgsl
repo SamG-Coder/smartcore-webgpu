@@ -39,6 +39,13 @@ struct LayerConstants
     stride: u32,        // only one cell in stride x stride is drawn (far off, in the far tiles' pictures), 1 = every cell
     span: u32,          // tiles along a side of each entry of the tile list: 1, or more far off, where one entry
                         // stands for a block of them (its ground one plane, its cover one), every cell of each drawn
+
+    // (Not in the original: where the slots that hold a blade are listed before they are drawn. Rendering/BladeLists.js.)
+    markFirst: u32,     // the place of this draw's first slot among the marks (a bit to a slot; a whole number of blocks in)
+    slotCount: u32,     // how many slots (instances) the draw has
+    markRow: u32,       // slots to a row of the dispatches that go through them
+    listFirst: u32,     // where this draw's stretch of the list of slots that hold a blade starts
+    drawIndex: u32,     // the draw's place among the frame's indirect draws
 };
 
 // (Vulkan's push constants: a uniform buffer the host binds with a dynamic offset.)

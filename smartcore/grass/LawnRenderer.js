@@ -27,6 +27,7 @@ import { createLookAt, createOrthographic, createPerspectiveFieldOfView, multipl
 import { createBindGroupLayout, createShaderModule, loadShader } from '../engine/Shaders.js';
 import { LawnCover } from './lawn/LawnLand.js';
 import { LawnSettings } from './lawn/LawnSystem.js';
+import { BladeLists } from './rendering/BladeLists.js';
 import * as FarTilesModule from './rendering/FarTiles.js';
 import { FarTiles } from './rendering/FarTiles.js';
 import { FrameUniforms, MostLandLevels, MostPavedPatches, MostPavedStrips } from './rendering/FrameUniforms.js';
@@ -57,12 +58,14 @@ export class LawnRenderer {
 	 * @param {boolean} [options.fullDetail=false]
 	 * @param {number} [options.fullReach]
 	 * @param {number} [options.farPictures] - How many pictures of the far ground are kept (FarTiles.DefaultPictures; at most FarTiles.MostPictures).
+	 * @param {boolean} [options.listBlades=true] - False to draw every slot of every draw, as the original does, instead of listing the blades that are there first (BladeLists).
+	 * @param {number} [options.bladeSlots] - How many slots there is room to list in a frame (BladeLists.DefaultSlots); draws past that are drawn as the original draws them.
 	 * @param {boolean} [options.farTiles=true] - False to shade the far ground as it was before the far tiles: from what covers it, without drawing it.
 	 * @return {Promise<LawnRenderer>}
 	 */
 	static async create( device, samples, sky, options = {} ) {
 
-		const { shadeMap = null, land = null, fullDetail = false, fullReach = GrassFieldModule.FullDetailReach, farTiles = true, farPictures = FarTilesModule.DefaultPictures } = options;
+		const { shadeMap = null, land = null, fullDetail = false, fullReach = GrassFieldModule.FullDetailReach, farTiles = true, farPictures = FarTilesModule.DefaultPictures, listBlades = true, bladeSlots } = options;
 
 		if ( land !== null && land.levels > MostLandLevels ) throw new Error( `The lawn can be handed at most ${ MostLandLevels } squares of land.` );
 
@@ -93,7 +96,9 @@ export class LawnRenderer {
 		}
 
 		// The shaders.
+		const listing = listBlades;
 		const names = [ 'backdrop.frag', 'grass.vert', 'grass.frag', 'grass_shadow.vert', 'lawn_map.comp', 'noise.comp' ];
+		if ( listing ) names.push( 'grass_grown.vert', 'grass_shadow_grown.vert' );
 		const codes = {};
 		await Promise.all( names.map( async name => codes[ name ] = await loadShader( shaderUrl( name ) ) ) );
 		codes[ 'fullscreen.vert' ] = await loadShader( new URL( '../engine/shaders/fullscreen.vert.wgsl', import.meta.url ) );
@@ -102,6 +107,7 @@ export class LawnRenderer {
 
 		// The layouts, read out of the shaders: what each group holds is the same in every shader that uses it.
 		const drawing = [ codes[ 'backdrop.frag' ], codes[ 'grass.vert' ], codes[ 'grass.frag' ], codes[ 'grass_shadow.vert' ], codes[ 'fullscreen.vert' ] ];
+		if ( listing ) drawing.push( codes[ 'grass_grown.vert' ], codes[ 'grass_shadow_grown.vert' ] );
 		const frameLayout = lawn._frameLayout = createBindGroupLayout( device, 0, [ ...drawing, codes[ 'lawn_map.comp' ] ] );
 		const lawnLayout = createBindGroupLayout( device, 1, drawing, {
 			4: { texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } },   // the land's heights: read texel by texel
@@ -111,6 +117,9 @@ export class LawnRenderer {
 		const skyLayout = lawn._skyLayout = createBindGroupLayout( device, 3, drawing );
 
 		lawn._push = new PushConstants( device );
+
+		// Where the blades that are there are listed before they are drawn (not in the original).
+		lawn._lists = listing ? await BladeLists.create( device, lawnLayout, lawn._push, bladeSlots ) : null;
 		lawn._uniforms = lawn._newBlock( 'lawn frame' );
 
 		lawn._noise = await createGeneratedImage( device, codes[ 'noise.comp' ], [ NoiseSize, NoiseSize ], 8, 'lawn noise' );
@@ -155,16 +164,17 @@ export class LawnRenderer {
 		lawn._skyDeclared = new Set( lawn._declared( skyLayout, drawing, 3 ) );
 		lawn.setSky( sky );
 
-		const sceneShaders = { fullscreen: modules[ 'fullscreen.vert' ], backdrop: modules[ 'backdrop.frag' ], grassVertex: modules[ 'grass.vert' ], grassFragment: modules[ 'grass.frag' ] };
+		const sceneShaders = { fullscreen: modules[ 'fullscreen.vert' ], backdrop: modules[ 'backdrop.frag' ], grassVertex: modules[ 'grass.vert' ], grassFragment: modules[ 'grass.frag' ], grassGrownVertex: modules[ 'grass_grown.vert' ] ?? null };
+		const shadowGrown = modules[ 'grass_shadow_grown.vert' ] ?? null;
 		const sceneLayouts = [ frameLayout, lawnLayout, shadowLayout, skyLayout ];
-		lawn._shadowPass = new ShadowPass( device, frameLayout, lawnLayout, shadowLayout, solidShade, modules[ 'grass_shadow.vert' ] );
+		lawn._shadowPass = new ShadowPass( device, frameLayout, lawnLayout, shadowLayout, solidShade, modules[ 'grass_shadow.vert' ], SunShadow.MapSize, shadowGrown );
 		lawn._scenePass = new ScenePass( device, sceneLayouts, sceneShaders, samples );
 
 		// So are the far tiles' pictures, with a shadow map of their own that covers one tile at a time.
 		lawn._farField = new GrassField( device, false, GrassFieldModule.FullDetailReach, true );
 		lawn._farLawn = lawnGroup( lawn._farField );
 		lawn._farUniforms = Array.from( { length: FarTilesModule.MostPerFrame }, ( _, n ) => lawn._newBlock( `far tile frame ${ n }` ) );
-		lawn._farShadowPass = new ShadowPass( device, frameLayout, lawnLayout, shadowLayout, solidShade, modules[ 'grass_shadow.vert' ], FarTilesModule.ShadowMapSize );
+		lawn._farShadowPass = new ShadowPass( device, frameLayout, lawnLayout, shadowLayout, solidShade, modules[ 'grass_shadow.vert' ], FarTilesModule.ShadowMapSize, shadowGrown );
 		lawn._farScenePass = FarTilesModule.samplesFor( samples ) === samples
 			? lawn._scenePass
 			: new ScenePass( device, sceneLayouts, sceneShaders, FarTilesModule.samplesFor( samples ) );
@@ -199,15 +209,29 @@ export class LawnRenderer {
 
 	}
 
-	/** A block of the frame's uniforms with the buffer it is kept in and the group it is bound by (with the push constants beside it). */
+	/**
+	 * A block of the frame's uniforms with the buffer it is kept in and the groups it is bound by
+	 * (with the push constants beside it): `group` for drawing - with the list of blades, where
+	 * there is one - and `growGroup` for the compute passes that make that list.
+	 */
 	_newBlock( label ) {
 
-		const block = new UniformBlock( this.device, FrameUniforms.Bytes, label );
-		const group = this.device.createBindGroup( {
-			label, layout: this._frameLayout,
-			entries: [ { binding: 0, resource: { buffer: block.buffer } }, this._push.entry ],
-		} );
-		return { block, group, uniforms: new FrameUniforms() };
+		const frame = { label, block: new UniformBlock( this.device, FrameUniforms.Bytes, label ), uniforms: new FrameUniforms(), group: null, growGroup: null };
+		const entries = [ { binding: 0, resource: { buffer: frame.block.buffer } }, this._push.entry ];
+		const lists = this._lists;
+
+		if ( lists !== null ) {
+
+			frame.growGroup = this.device.createBindGroup( { label: frame.label, layout: lists.frameLayout, entries } );
+			frame.group = this.device.createBindGroup( { label: frame.label, layout: this._frameLayout, entries: [ ...entries, { binding: 1, resource: { buffer: lists.slots } } ] } );
+
+		} else {
+
+			frame.group = this.device.createBindGroup( { label: frame.label, layout: this._frameLayout, entries } );
+
+		}
+
+		return frame;
 
 	}
 
@@ -229,6 +253,8 @@ export class LawnRenderer {
 	beginFrame() {
 
 		this._push.reset();
+
+		this._lists?.beginFrame();
 
 	}
 
@@ -271,7 +297,8 @@ export class LawnRenderer {
 		}
 
 		const shadow = SunShadow.fit( toSun, field.shadowBoundsMin, field.shadowBoundsMax );
-		const { block, group: frameGroup, uniforms } = this._uniforms;
+		const frame = this._uniforms;
+		const { block, group: frameGroup, uniforms } = frame;
 		const swatchesReady = this._swatches.ready && ! field.fullDetail;
 
 		uniforms.clear()
@@ -320,6 +347,10 @@ export class LawnRenderer {
 		// The far tiles' pictures that are due, then the lawn near, which shows them past it.
 		const fades = field.fullDetail ? Fades.None : this._farOn ? Fades.GrassToTheEnd : Fades.AsMade;
 
+		// (The lawn near is found its places among the listed blades first: what there is no room for is the far tiles'.)
+		const shadowDraws = this._shadowPass.plan( this._push, field.shadowCasters, fades, shadow.texelSize, this._lists );
+		const sceneDraws = this._scenePass.plan( this._push, field.view, fades, this._lists );
+
 		if ( this._farOn && drawLawn ) {
 
 			this._drawFarTiles( encoder, uniforms, camera, toSun, paved, patches, flatCover, time );
@@ -328,9 +359,10 @@ export class LawnRenderer {
 
 		}
 
-		this._shadowPass.record( encoder, frameGroup, this._lawn, this._push, field.shadowCasters, fades, shadow.texelSize );
-		this._scenePass.record( encoder, frameGroup, this._lawn, this._shadowPass.sampleGroup, this._sky, this._push, targets, field.view, fades, othersFollow );
+		this._shadowPass.record( encoder, frame, this._lawn, shadowDraws, this._lists );
+		this._scenePass.record( encoder, frame, this._lawn, this._shadowPass.sampleGroup, this._sky, targets, sceneDraws, othersFollow, this._lists );
 		this._push.upload();
+		this._lists?.upload();
 
 	}
 
@@ -390,7 +422,8 @@ export class LawnRenderer {
 
 		spent.blades += farInstances( lists );
 		const shadow = SunShadow.fit( toSun, lists.shadowBoundsMin, lists.shadowBoundsMax, FarTilesModule.ShadowMapSize );
-		const { block, group: frameGroup, uniforms } = this._farUniforms[ drawn ];
+		const frame = this._farUniforms[ drawn ];
+		const { block, uniforms } = frame;
 		const { PictureWidth, PictureHeight, ShadowMapSize } = FarTilesModule;
 
 		uniforms.copy( live )
@@ -412,12 +445,12 @@ export class LawnRenderer {
 
 		if ( lists.shadows ) {
 
-			this._farShadowPass.record( encoder, frameGroup, this._farLawn, this._push, lists.shadowCasters, Fades.GrassToTheEnd, shadow.texelSize );
+			this._farShadowPass.record( encoder, frame, this._farLawn, this._farShadowPass.plan( this._push, lists.shadowCasters, Fades.GrassToTheEnd, shadow.texelSize, this._lists ), this._lists );
 
 		}
 
 		// (Its depth is kept: the picture is kept in three dimensions.)
-		this._farScenePass.record( encoder, frameGroup, this._farLawn, this._farShadowPass.sampleGroup, this._sky, this._push, this._far.target, lists.view, Fades.GrassToTheEnd, true );
+		this._farScenePass.record( encoder, frame, this._farLawn, this._farShadowPass.sampleGroup, this._sky, this._far.target, this._farScenePass.plan( this._push, lists.view, Fades.GrassToTheEnd, this._lists ), true, this._lists );
 		this._far.drawn( encoder, job, toSun );
 
 		return true;
@@ -505,7 +538,8 @@ export class LawnRenderer {
 
 		const target = swatches.target;
 		const extent = target.extent;
-		const { block, group: frameGroup, uniforms } = this._bakeUniforms;
+		const frame = this._bakeUniforms;
+		const { block, group: frameGroup, uniforms } = frame;
 		uniforms.clear()
 			.set( 'viewProjection', viewProjection )
 			.set( 'sunViewProjection', shadow.matrix )
@@ -527,8 +561,9 @@ export class LawnRenderer {
 		block.write( uniforms.f32 );
 
 		this._lawnMapPass.record( encoder, frameGroup );
-		this._shadowPass.record( encoder, frameGroup, this._bakeLawn, this._push, field.shadowCasters, Fades.None, shadow.texelSize );
-		this._scenePass.record( encoder, frameGroup, this._bakeLawn, this._shadowPass.sampleGroup, this._sky, this._push, target, field.view, Fades.None, false );
+		// (Every slot of a swatch's square is drawn, as the original draws it: fourteen frames, and too many slots to list.)
+		this._shadowPass.record( encoder, frame, this._bakeLawn, this._shadowPass.plan( this._push, field.shadowCasters, Fades.None, shadow.texelSize ) );
+		this._scenePass.record( encoder, frame, this._bakeLawn, this._shadowPass.sampleGroup, this._sky, target, this._scenePass.plan( this._push, field.view, Fades.None ), false );
 		swatches.resolve( encoder );
 		if ( swatches.ready ) this._framesSinceMade = 0;
 
@@ -557,6 +592,7 @@ export class LawnRenderer {
 		this._noLandCovers?.destroy();
 		this._noShade?.destroy();
 		this._uniforms.block.dispose();
+		this._lists?.dispose();
 
 	}
 

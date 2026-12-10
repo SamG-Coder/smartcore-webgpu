@@ -4,7 +4,7 @@
 
 import { beginScene, createComputePipeline, createGraphicsPipeline, samplersOf, SceneColorFormat, SceneDepthFormat } from '../../engine/Gpu.js';
 import { createBindGroupLayout } from '../../engine/Shaders.js';
-import { drawAll } from './GrassLayer.js';
+import { drawAll, planAll } from './GrassLayer.js';
 import * as SunShadow from './SunShadow.js';
 
 /**
@@ -81,8 +81,9 @@ export class ShadowPass {
 	 * @param {GPUTexture} solidShadeMap - The map of the shade of solid things.
 	 * @param {GPUShaderModule} vertex - grass_shadow.vert
 	 * @param {number} [mapSize]
+	 * @param {?GPUShaderModule} [grownVertex] - grass_shadow_grown.vert, where the blades that are there are listed before they are drawn (BladeLists).
 	 */
-	constructor( device, frameLayout, lawnLayout, sampleLayout, solidShadeMap, vertex, mapSize = SunShadow.MapSize ) {
+	constructor( device, frameLayout, lawnLayout, sampleLayout, solidShadeMap, vertex, mapSize = SunShadow.MapSize, grownVertex = null ) {
 
 		this.mapSize = mapSize;
 
@@ -99,14 +100,15 @@ export class ShadowPass {
 		beginScene( encoder, null, this._view, true, true ).end();
 		device.queue.submit( [ encoder.finish() ] );
 
-		this._pipeline = createGraphicsPipeline( device, {
+		const options = {
 			label: 'lawn shadows',
 			layout: device.createPipelineLayout( { bindGroupLayouts: [ frameLayout, lawnLayout ] } ),
-			vertex,
 			topology: 'triangle-strip',
 			depthFormat: ShadowPass.DepthFormat,
 			depthBiasSlope: ShadowPass.DepthBiasSlope,
-		} );
+		};
+		this._pipeline = createGraphicsPipeline( device, { ...options, vertex } );
+		this._grown = grownVertex === null ? null : createGraphicsPipeline( device, { ...options, label: 'lawn shadows, listed', vertex: grownVertex } );
 
 		/** The group the scene's shaders read the shadow map, and the shade of solid things, from. */
 		const compare = samplersOf( device ).shadowCompare;
@@ -123,14 +125,29 @@ export class ShadowPass {
 	}
 
 	/**
+	 * Lists the pass's draws (GrassLayer.planAll): to be handed to `record`. (Apart from it, so that
+	 * the draws of the lawn near can be found their places before those of the far tiles' pictures.)
+	 *
 	 * @param {number} texelSize - Metres one texel of the map covers: blades are drawn at least as wide.
+	 * @param {?BladeLists} [lists] - Where the blades that are there are listed before they are drawn; null to draw as the original does.
 	 */
-	record( encoder, frameGroup, lawnGroup, push, casters, fades, texelSize ) {
+	plan( push, casters, fades, texelSize, lists = null ) {
+
+		return planAll( push, casters, texelSize, fades, this._grown === null ? null : lists );
+
+	}
+
+	/**
+	 * @param {Object} frame - The frame's uniforms as they are bound: `group` for drawing, `growGroup` for listing the blades.
+	 * @param {Array<Object>} draws - As `plan` gave them.
+	 */
+	record( encoder, frame, lawnGroup, draws, lists = null ) {
+
+		lists?.grow( encoder, frame.growGroup, lawnGroup, draws );
 
 		const pass = beginScene( encoder, null, this._view, true, true, 'lawn shadows' );
-		pass.setPipeline( this._pipeline );
 		pass.setBindGroup( 1, lawnGroup );
-		drawAll( pass, frameGroup, push, casters, texelSize, fades );
+		drawAll( pass, frame.group, draws, this._pipeline, this._grown, lists );
 		pass.end();
 
 	}
@@ -167,24 +184,37 @@ export class ScenePass {
 		this._grass = createGraphicsPipeline( device, {
 			label: 'grass', ...targets, vertex: shaders.grassVertex, fragment: shaders.grassFragment, topology: 'triangle-strip', alphaToCoverage: true,
 		} );
+		this._grown = ! shaders.grassGrownVertex ? null : createGraphicsPipeline( device, {
+			label: 'grass, listed', ...targets, vertex: shaders.grassGrownVertex, fragment: shaders.grassFragment, topology: 'triangle-strip', alphaToCoverage: true,
+		} );
+
+	}
+
+	/** Lists the pass's draws of blades (GrassLayer.planAll): to be handed to `record`. */
+	plan( push, runs, fades, lists = null ) {
+
+		return planAll( push, runs, 0, fades, this._grown === null ? null : lists );
 
 	}
 
 	/**
+	 * @param {Object} frame - The frame's uniforms as they are bound: `group` for drawing, `growGroup` for listing the blades.
 	 * @param {SceneTargets} targets - The scene to start: cleared, and left for others to add to.
+	 * @param {Array<Object>} draws - As `plan` gave them.
 	 * @param {boolean} othersFollow - True if something else is drawn into the scene after the lawn, and needs its depth.
 	 */
-	record( encoder, frameGroup, lawnGroup, shadowGroup, skyGroup, push, targets, runs, fades, othersFollow ) {
+	record( encoder, frame, lawnGroup, shadowGroup, skyGroup, targets, draws, othersFollow, lists = null ) {
+
+		lists?.grow( encoder, frame.growGroup, lawnGroup, draws );
 
 		const pass = beginScene( encoder, targets.colorView, targets.depthView, true, othersFollow, 'lawn scene' );
-		pass.setBindGroup( 0, frameGroup, [ 0 ] );
+		pass.setBindGroup( 0, frame.group, [ 0 ] );
 		pass.setBindGroup( 1, lawnGroup );
 		pass.setBindGroup( 2, shadowGroup );
 		pass.setBindGroup( 3, skyGroup );
 		pass.setPipeline( this._backdrop );
 		pass.draw( 3, 1, 0, 0 );
-		pass.setPipeline( this._grass );
-		drawAll( pass, frameGroup, push, runs, 0, fades );
+		drawAll( pass, frame.group, draws, this._grass, this._grown, lists );
 		pass.end();
 
 	}

@@ -29,7 +29,7 @@ Measured against stills of the original, the pictures agree to within about 0.3 
 
 As the original's command line has them, in the address:
 `?seed=7&weather=broken&time=16&pitch=-12&yaw=90&fov=70&eye-height=30&east=0&south=0&paused&fly`
-`&timescale=10&wind=3&exposure=0.3&turn=5&no-far-tiles&far-pictures=2048&workers=8&no-lawn&map=flat&samples=4&width=1600&height=900`
+`&timescale=10&wind=3&exposure=0.3&turn=5&no-far-tiles&far-pictures=2048&workers=8&direct-blades&blade-slots=16777216&no-lawn&map=flat&samples=4&width=1600&height=900`
 
 ## What is in it
 
@@ -52,6 +52,7 @@ Any static server from this folder, for example `python -m http.server`, then op
 
 - Four samples a pixel, not eight (WebGPU's most).
 - The land is made by a pool of workers (up to eight) while the sky and the lawn are set up; 2,048 pictures of the far ground are kept, not 4,096 (`far-pictures`).
+- Blades are listed before they are drawn: compute passes go through a draw's slots once and list those that hold a blade, in order, so nothing is drawn for an empty slot. The picture is the same to the bit (`direct-blades` draws as the original does).
 - Left out: path-traced clouds, upscalers, the interface, and what stands on level ground only (street, buildings, tools).
 
 ## Licence

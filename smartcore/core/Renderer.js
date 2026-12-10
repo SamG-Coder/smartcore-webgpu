@@ -65,7 +65,7 @@ export class Renderer {
 	 */
 	static async create( device, extent, options = {} ) {
 
-		const { samples = 4, land = null, farTiles = true, fullDetail = 0, farPictures } = options;
+		const { samples = 4, land = null, farTiles = true, fullDetail = 0, farPictures, listBlades = true, bladeSlots } = options;
 		const renderer = new Renderer();
 		renderer.device = device;
 		renderer.samples = samples;
@@ -78,7 +78,7 @@ export class Renderer {
 
 		// The lawn grows on the land.
 		renderer._lawn = await LawnRenderer.create( device, samples, renderer._skyOverLawn(), {
-			land: landHere, fullDetail: fullDetail > 0, fullReach: fullDetail > 0 ? fullDetail : 300, farTiles, farPictures,
+			land: landHere, fullDetail: fullDetail > 0, fullReach: fullDetail > 0 ? fullDetail : 300, farTiles, farPictures, listBlades, bladeSlots,
 		} );
 		performance.mark( 'smartcore:lawn' );
 		renderer._presentPass = await PresentPass.create( device, PictureFormat );
