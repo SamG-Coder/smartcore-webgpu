@@ -65,7 +65,7 @@ export class Renderer {
 	 */
 	static async create( device, extent, options = {} ) {
 
-		const { samples = 4, land = null, farTiles = true, fullDetail = 0, farPictures, listBlades = true, bladeSlots } = options;
+		const { samples = 4, land = null, farTiles = true, fullDetail = 0, farPictures, listBlades = true, bladeSlots, relightFarTiles = true } = options;
 		const renderer = new Renderer();
 		renderer.device = device;
 		renderer.samples = samples;
@@ -78,7 +78,7 @@ export class Renderer {
 
 		// The lawn grows on the land.
 		renderer._lawn = await LawnRenderer.create( device, samples, renderer._skyOverLawn(), {
-			land: landHere, fullDetail: fullDetail > 0, fullReach: fullDetail > 0 ? fullDetail : 300, farTiles, farPictures, listBlades, bladeSlots,
+			land: landHere, fullDetail: fullDetail > 0, fullReach: fullDetail > 0 ? fullDetail : 300, farTiles, farPictures, listBlades, bladeSlots, relightFarTiles,
 		} );
 		performance.mark( 'smartcore:lawn' );
 		renderer._presentPass = await PresentPass.create( device, PictureFormat );
@@ -123,6 +123,13 @@ export class Renderer {
 	set farTiles( value ) {
 
 		this._lawn.drawsFarTiles = value;
+
+	}
+
+	/** True while the picture is still coming together: in the first frames, and for a moment after the camera is put somewhere else. */
+	get settling() {
+
+		return this._lawn.settling;
 
 	}
 

@@ -54,7 +54,7 @@
 			//
 			// Options, as the original's command line has them: ?seed=7&weather=broken&lawn=patchy&time=15
 			// &timescale=10&paused&fly&eye-height=30&east=0&south=0&yaw=90&pitch=-12&fov=70&exposure=0.3
-			// &wind=3&turn=5&no-far-tiles&far-pictures=2048&workers=8&direct-blades&no-lawn&map=flat&samples=4&width=1600&height=900
+			// &wind=3&turn=5&no-far-tiles&far-pictures=2048&workers=8&direct-blades&baked-far-light&no-lawn&map=flat&samples=4&width=1600&height=900
 
 			import * as THREE from 'three/webgpu';
 			import { texture, uv } from 'three/tsl';
@@ -94,6 +94,7 @@
 
 			/** How many frames are drawn before the picture is shown: the swatches of ground are made in them, and the nearest of the far ground. */
 			const FirstFrames = 24;
+			const MostFirstFrames = 360;
 
 			const params = new URLSearchParams( location.search );
 			const number = name => params.has( name ) && params.get( name ) !== '' ? Number( params.get( name ) ) : null;
@@ -184,7 +185,7 @@
 
 				let created = false;
 				const making = Renderer.create( device, size(), {
-					samples: options.samples, land, farTiles: ! params.has( 'no-far-tiles' ), farPictures: number( 'far-pictures' ) ?? undefined, listBlades: ! params.has( 'direct-blades' ), bladeSlots: number( 'blade-slots' ) ?? undefined,
+					samples: options.samples, land, farTiles: ! params.has( 'no-far-tiles' ), farPictures: number( 'far-pictures' ) ?? undefined, listBlades: ! params.has( 'direct-blades' ), bladeSlots: number( 'blade-slots' ) ?? undefined, relightFarTiles: ! params.has( 'baked-far-light' ),
 				} ).then( made => {
 
 					created = true;
@@ -369,7 +370,9 @@
 
 						const made = window.smartcore.frames;
 						progress( 0.86 + 0.14 * Math.min( made / FirstFrames, 1 ) );
-						if ( made >= FirstFrames ) loading.classList.add( 'done' );
+
+						// (Shown once the far ground in view has its pictures too - so that it does not come in tile by tile - or after a while at most.)
+						if ( made >= FirstFrames && ( ! core.settling || made >= MostFirstFrames ) ) loading.classList.add( 'done' );
 
 					}
 
