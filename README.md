@@ -1,0 +1,59 @@
+# Smart Core - WebGPU
+
+An endless land made from a seed, drawn in the browser: seas, rivers and mountains, each kind of
+country with its own grass and bare ground, under a sky of volumetric clouds that lights it.
+Nothing in it is a stored mesh or a painted texture.
+
+**[Open it](https://samg-coder.github.io/smartcore-webgpu/?seed=7)** (needs WebGPU: a current Chrome or Edge on a desktop GPU).
+
+This is a port of the land of [Smart Core](https://github.com/SamG-Coder/SmartCore) (C# / Vulkan,
+`SmartCore --map biomes`) to JavaScript and WGSL on [three.js](https://threejs.org)'s WebGPU renderer.
+Measured against stills of the original, the pictures agree to within about 0.3 / 255 on average.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| Click | Give the mouse to the camera (`Esc` gives it back); or hold the right button |
+| `W` `A` `S` `D` | Walk; `Shift` runs, `Ctrl` crouches, `Space` jumps |
+| `F` | Fly / walk. Flying: `E` / `Space` up, `Q` down, wheel = speed |
+| `V` | Next view: standing, looking up, looking down, blade level |
+| `Z` / `X` | Weather: Clear, Scattered, Broken, Overcast, Towering |
+| `1` - `5` | Lawn (the flat map): Parched, Patchy, Mown, Meadow, Bare |
+| `L` | Lawn on / off |
+| `[` / `]` | Wind weaker / stronger |
+| `T` / `G` | Later / earlier in the day |
+| `P`, `-` / `=` | Pause, sky slower / faster |
+
+## Options
+
+As the original's command line has them, in the address:
+`?seed=7&weather=broken&time=16&pitch=-12&yaw=90&fov=70&eye-height=30&east=0&south=0&paused&fly`
+`&timescale=10&wind=3&exposure=0.3&turn=5&no-far-tiles&no-lawn&map=flat&samples=4&width=1600&height=900`
+
+## What is in it
+
+| Folder | What it makes |
+| --- | --- |
+| `smartcore/world` | The land from a seed, in a Web Worker: land and sea, rivers, climate, biomes, and the land round the camera as fifteen squares of samples, 5 cm apart underfoot |
+| `smartcore/grass` | The ground and every plant on it, grown on the GPU from a recipe; shadows; the far ground kept in pictures |
+| `smartcore/sky` | Atmosphere, volumetric clouds, weather, and the sunlight and skylight that reach the ground |
+| `smartcore/core` | Puts the three together, and the camera's last step: exposure and tone |
+| `smartcore/engine` | What they share: shader loading, pipelines, camera, sun, walking and flying |
+| `vendor/three` | three.js (WebGPU build) |
+
+The modules run their own passes on the renderer's device; three.js puts the picture on screen.
+
+## Running it yourself
+
+Any static server from this folder, for example `python -m http.server`, then open `http://localhost:8000/?seed=7`.
+
+## What differs from the original
+
+- Four samples a pixel, not eight (WebGPU's most).
+- The land is made on one worker: the first load takes some seconds, and flying fast outruns the finest ground for a moment.
+- Left out: path-traced clouds, upscalers, the interface, and what stands on level ground only (street, buildings, tools).
+
+## Licence
+
+MIT, as Smart Core (see `LICENSE`); three.js under its own MIT licence (`vendor/three/LICENSE`).
